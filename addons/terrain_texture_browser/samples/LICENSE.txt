@@ -1,0 +1,12 @@
+Free sample textures - Terrain Texture Browser
+==============================================
+
+The 8 textures in this folder (16 PNG files) are hand-painted textures by HandPainted Textures,
+packed for Terrain3D (albedo + height, normal + roughness, 1024 px).
+
+You may use them for free in any project, personal or commercial, including games you sell.
+
+You may not sell or share these texture files on their own or as part of another texture
+or asset pack.
+
+The plugin code is under the MIT license, see LICENSE in the plugin folder.
