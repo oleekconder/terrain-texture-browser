@@ -142,7 +142,7 @@ func _build_notice() -> void:
 	_notice_text.custom_minimum_size.x = 300
 	row.add_child(_notice_text)
 	_notice_link = Button.new()
-	_notice_link.pressed.connect(func(): OS.shell_open(_notice_url))
+	_notice_link.pressed.connect(_on_notice_link)
 	row.add_child(_notice_link)
 	var close := Button.new()
 	close.flat = true
@@ -155,6 +155,59 @@ func _build_notice() -> void:
 	_notice.visible = false
 
 
+func _on_notice_link() -> void:
+	if _notice_url.begins_with("store:"):
+		open_asset_store(_notice_url.substr(6))
+	else:
+		OS.shell_open(_notice_url)
+
+
+## Switches the editor to its Asset Store / AssetLib tab and searches for query there.
+## Falls back to the Terrain3D web page when the tab can't be found (editor build without it).
+func open_asset_store(query: String) -> void:
+	var view := _asset_store_view()
+	if view == null:
+		OS.shell_open(TERRAIN3D_URL)
+		return
+	# internal name of the tab: "AssetLib" up to 4.6, the store may use another name in 4.7+
+	var names: Array = ["AssetLib", "Asset Store", "AssetStore", "Asset Library"]
+	if view.get_class().to_lower().contains("store"):
+		names = ["Asset Store", "AssetStore", "AssetLib", "Asset Library"]
+	for n in names:
+		EditorInterface.set_main_screen_editor(n)
+		await get_tree().process_frame
+		if view.is_visible_in_tree():
+			break
+	if not view.is_visible_in_tree():
+		OS.shell_open(TERRAIN3D_URL)
+		return
+	# the tab loads its list first; then type the query into its search field
+	for i in 20:
+		await get_tree().create_timer(0.25).timeout
+		var field := _first_visible_line_edit(view)
+		if field != null and field.editable:
+			field.grab_focus()
+			field.text = query
+			field.text_changed.emit(query)
+			field.text_submitted.emit(query)
+			return
+
+
+func _asset_store_view() -> Control:
+	for c in EditorInterface.get_editor_main_screen().get_children():
+		var cls := c.get_class().to_lower()
+		if cls.contains("asset") and (cls.contains("lib") or cls.contains("store")):
+			return c as Control
+	return null
+
+
+func _first_visible_line_edit(root: Node) -> LineEdit:
+	for le in root.find_children("*", "LineEdit", true, false):
+		if le.is_visible_in_tree():
+			return le
+	return null
+
+
 func _update_notice() -> void:
 	if _notice == null:
 		return
@@ -163,9 +216,9 @@ func _update_notice() -> void:
 	var url := ""
 	var closable := true
 	if not ClassDB.class_exists("Terrain3D"):
-		text = "Terrain3D is not installed or not enabled. This browser fills Terrain3D's texture slots: install it from the Asset Library (AssetLib tab, search \"Terrain3D\") and enable it in Project Settings > Plugins."
-		link = "Terrain3D page"
-		url = TERRAIN3D_URL
+		text = "Terrain3D is not installed or not enabled. This browser fills Terrain3D's texture slots: install Terrain3D from the Asset Store, then enable it in Project Settings > Plugins and restart the editor."
+		link = "Find Terrain3D in the Asset Store"
+		url = "store:Terrain3D"
 		closable = false
 	elif not EditorInterface.get_editor_settings().get_project_metadata(META, "hide_intro", false):
 		var only_samples := true
@@ -297,12 +350,18 @@ func _exit_tree() -> void:
 
 func rescan() -> void:
 	_entries.clear()
+	_find_plugin_dirs()
 	_scan_dir("res://")
 	if DirAccess.dir_exists_absolute(SAMPLES_DIR):
 		_scan_dir(SAMPLES_DIR)
-	for rs in Packer.find_raw_sets("res://", ["res://.godot", "res://addons", CACHE_DIR]):
+	for rs in Packer.find_raw_sets("res://", ["res://.godot", CACHE_DIR] + _plugin_dirs):
 		var rel: String = str(rs.dir).trim_prefix("res://")
-		var pack: String = rel.split("/")[0] if rel != "" else "res://"
+		var parts := rel.split("/")
+		var pack: String = parts[0] if rel != "" else "res://"
+		if pack == "addons" and parts.size() > 1:
+			pack = parts[1]          # bought packs live in addons/<pack>/ (Godot's advice)
+		if pack == pack.to_lower():
+			pack = pack.capitalize()
 		var cache := CACHE_DIR.path_join(pack.validate_filename()).path_join((rel.replace("/", "_") + "__" + str(rs.name)).validate_filename())
 		_entries.append({"name": rs.name, "pack": pack, "albedo": cache + "_albedo_height.png",
 				"normal": cache + "_normal_rough.png", "raw": true, "maps": rs.maps,
@@ -329,10 +388,38 @@ func rescan() -> void:
 	_update_notice()
 
 
+## Folders under res://addons that hold plugins or GDExtensions (Terrain3D, this browser...).
+## Everything else in addons/ is treated as content: Godot's docs advise keeping bought packs there.
+var _plugin_dirs: Array = []
+
+
+func _find_plugin_dirs() -> void:
+	_plugin_dirs.clear()
+	if not DirAccess.dir_exists_absolute("res://addons"):
+		return
+	for d in DirAccess.get_directories_at("res://addons"):
+		var p := "res://addons".path_join(d)
+		var is_plugin := FileAccess.file_exists(p.path_join("plugin.cfg"))
+		if not is_plugin:
+			for f in DirAccess.get_files_at(p):
+				if f.get_extension() == "gdextension":
+					is_plugin = true
+					break
+		if is_plugin:
+			_plugin_dirs.append(p)
+
+
+func _in_plugin_dir(path: String) -> bool:
+	for p in _plugin_dirs:
+		if path == p or path.begins_with(p + "/"):
+			return true
+	return false
+
+
 func _scan_dir(path: String) -> void:
 	if path.begins_with("res://.godot") or path.begins_with(CACHE_DIR):
 		return
-	if path.begins_with("res://addons") and not path.begins_with(SAMPLES_DIR):
+	if _in_plugin_dir(path) and not path.begins_with(SAMPLES_DIR):
 		return
 	for f in DirAccess.get_files_at(path):
 		if not f.ends_with("_albedo_height.png"):
@@ -344,6 +431,8 @@ func _scan_dir(path: String) -> void:
 		var pack := path.get_base_dir().get_file() if path.get_file() == "textures" else path.get_file()
 		if path.begins_with(SAMPLES_DIR):
 			pack = SAMPLES_PACK
+		elif pack == pack.to_lower():
+			pack = pack.capitalize()      # vol4_ground_2k -> "Vol 4 Ground 2k"
 		_entries.append({"name": base, "pack": pack, "albedo": path.path_join(f), "normal": normal,
 				"raw": false, "thumb": path.path_join(f)})
 	for d in DirAccess.get_directories_at(path):

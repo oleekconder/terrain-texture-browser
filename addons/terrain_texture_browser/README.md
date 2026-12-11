@@ -21,8 +21,9 @@ your project shows up as a thumbnail; one click puts it on your Terrain3D.
 
 ## Install
 
-1. Install and enable **Terrain3D** (AssetLib tab, search "Terrain3D").
-2. Copy `addons/terrain_texture_browser` into your project (or install it from the AssetLib).
+1. Install and enable **Terrain3D** (Asset Store tab, search "Terrain3D"). Without it the browser
+   shows a button that opens the Asset Store on Terrain3D for you.
+2. Copy `addons/terrain_texture_browser` into your project (or install it from the Asset Store).
 3. Project > Project Settings > Plugins: enable **Terrain Texture Browser**.
 4. Open the **Terrain Textures** tab in the bottom panel.
 
@@ -30,6 +31,8 @@ your project shows up as a thumbnail; one click puts it on your Terrain3D.
 
 - Open a scene with a Terrain3D node.
 - Copy texture packs or PBR folders anywhere into the project and press **Rescan**.
+  Packs kept in `addons/` (Godot's recommended place for bought content) are found too;
+  only plugin folders are skipped.
 - All textures on one terrain must share one resolution (for example all 2K or all 1K):
   the browser tells you when they don't.
 
